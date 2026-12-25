@@ -40,7 +40,9 @@ without it.
 The converter notes (see ConverterNote) that stand on a line of their own within
 a paragraph (a running header dropped at a page break) would cut the paragraph
 in two for markdown-it: they are taken out before the markdown is parsed, so that
-the paragraph stays one chunk and the note is not in its text.
+the paragraph stays one chunk and the note is not in its text. The notes glued
+to a sentence (a dropped footnote mark) are taken out of the text of the chunks
+the same way: the text of a chunk is the text of the clean markdown.
 """
 import re
 from dataclasses import dataclass, field
@@ -55,10 +57,15 @@ class PageMarkers:
     PATTERN = re.compile(r"<!-- page reader=(?P<reader>\S+) pdf=(?P<pdf>\d+) -->")
     # Inline, the marker is glued to the previous sentence by a single space
     INLINE = re.compile(r" ?" + PATTERN.pattern)
-    # Inline, a reference comment is glued the same way: the two forms are read
-    # in one pass, so that their offsets are the ones of the same text
+    # A converter note (a dropped footnote mark), glued to the sentence it follows
+    NOTE = r"<!-- " + re.escape(ConverterNote.LABEL) + r":.*?-->"
+    # Inline, a reference comment is glued the same way, and so is a note: the
+    # three forms are read in one pass, so that the offsets are the ones of the
+    # same text. A note that starts a line has no space before it: it takes the
+    # one after it.
     INLINE_COMMENT = re.compile(
         r" ?(?:" + PATTERN.pattern + r"|" + ReferenceComment.PATTERN.pattern + r")"
+        + r"| " + NOTE + r"|" + NOTE + r" ?"
     )
     HTML_COMMENT = re.compile(r"\s*<!--.*?-->")
     # A marker alone on a line, with text on the line before and the line after
@@ -81,6 +88,13 @@ class PageMarkers:
         + r":.*?-->[ \t]*(?=\n[ >\t]*(?!(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]|\|)\S)"
     )
 
+    # A converter note that starts a line (after the prefix of a blockquote or of a
+    # list item) and is followed by text: markdown-it reads the line as an html
+    # block and loses that text with the note
+    LINE_START_NOTE = re.compile(
+        r"(?m)^([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)" + NOTE + r"[ \t]+(?=\S)"
+    )
+
     # The comment of an item's number, right after the marker of a list item
     # ("1. <!-- ref 1:1.1 --> If those..."): the converter counts the number as
     # a sentence, and its comment follows it
@@ -94,11 +108,12 @@ class PageMarkers:
     def prepared(cls, markdown_text: str) -> str:
         """The markdown as it is parsed: without the converter notes that stand
         on a line of their own within a paragraph, without the reference
-        comment that follows the marker of a list item, and with the page markers
+        comment that follows the marker of a list item, without the note that
+        starts a line of text, and with the page markers
         that stand on a line of their own written inline."""
         return cls.join_own_line(
             cls.without_item_marker_references(
-                cls.OWN_LINE_NOTE.sub("", markdown_text)
+                cls.LINE_START_NOTE.sub(r"\1", cls.OWN_LINE_NOTE.sub("", markdown_text))
             )
         )
 
@@ -143,8 +158,8 @@ class PageMarkers:
     def strip_inline_comments(
         cls, text: str
     ) -> tuple[str, list[tuple[int, dict]], list[tuple[int, PositionalReference]]]:
-        """The text without its inline page markers and reference comments, for
-        each marker the offset (in the text without comments) from which its
+        """The text without its inline page markers, reference comments and
+        converter notes, for each marker the offset (in the text without comments) from which its
         page is the one, and for each reference comment the offset (in the same
         text) where the sentence that it refers to ends."""
         parts = []
@@ -155,14 +170,15 @@ class PageMarkers:
         for match in cls.INLINE_COMMENT.finditer(text):
             parts.append(text[position : match.start()])
             length += match.start() - position
-            if match.group("reference") is None:
+            if match.group("reader") is not None:
                 markers.append((length, cls.metadata_of(match)))
-            else:
+            elif match.group("reference") is not None:
                 # A text that is no reference (see ReferenceComment.parse) stays
                 # unread: the comment is still taken out of the text
                 reference = ReferenceComment.parse(match.group(0))
                 if reference is not None:
                     references.append((length, reference))
+            # (a converter note is only taken out of the text)
             position = match.end()
         parts.append(text[position:])
         return "".join(parts), markers, references

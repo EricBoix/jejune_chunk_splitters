@@ -283,3 +283,8 @@ splitters still number `paragraph_number` and `sentence_number` themselves
 (sentences with `nltk.sent_tokenize`): `reference` is added beside them. A
 sentence gets its reference when it ends where the converter's comment stands;
 otherwise it has none.
+
+The converter notes (`<!-- Converter note: footnote 1 dropped -->`, a dropped
+running header...) never reach `page_content` either: the chunks hold the text
+of the clean markdown, so a chunk is never a note, and a paragraph that a note
+interrupts on a line of its own stays one chunk.

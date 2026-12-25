@@ -212,3 +212,24 @@ class TestSplitters:
             ("One,  \nlast.", "1:1"),
             ("Two,  \nlast.", "1:2"),
         ]
+
+    def test_a_footnote_note_glued_to_a_sentence_is_not_in_the_chunk(self):
+        markdown = (
+            "## Chapter <!-- ref 1 -->\n\n"
+            "First sentence. <!-- Converter note: footnote 1 dropped --> <!-- ref 1:1.1 --> "
+            "Second one. <!-- ref 1:1.2 -->\n"
+            "<!-- Converter note: footnote 2 dropped --> Third. <!-- ref 1:1.3 -->\n"
+        )
+        sentences = split_by_sentences.split(markdown, BASE)
+        assert _references(sentences) == [
+            ("First sentence.", "1:1.1"),
+            ("Second one.", "1:1.2"),
+            ("Third.", "1:1.3"),
+        ]
+        paragraph = split_by_paragraphs.split(markdown, BASE)[0]["page_content"]
+        assert "Converter note" not in paragraph
+        assert paragraph == "First sentence. Second one.\nThird."
+
+    def test_a_note_alone_in_a_sentence_chunk_is_gone(self):
+        markdown = "## Chapter\n\nOne. <!-- ref 1:1.1 --> <!-- Converter note: footnote 1 dropped -->\n"
+        assert [chunk["page_content"] for chunk in split_by_sentences.split(markdown, BASE)] == ["One."]
