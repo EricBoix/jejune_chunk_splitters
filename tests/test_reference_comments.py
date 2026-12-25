@@ -142,3 +142,26 @@ class TestSplitters:
             "1:1.1",
             "1:1.2",
         ]
+
+    def test_a_page_marker_line_before_the_next_item_does_not_merge_the_items(self):
+        # The marker stands on a line of its own within item 19, and item 20
+        # starts on the next line: it is still an item of its own
+        markdown = (
+            "## Chapter <!-- ref 1 -->\n\n"
+            "19. <!-- ref 1:19.1 --> Nineteen,  \n"
+            "    last line. <!-- ref 1:19.2 -->\n"
+            "    <!-- page reader=3 pdf=4 -->\n"
+            "20. <!-- ref 1:20.1 --> Twenty,  \n"
+            "    last. <!-- ref 1:20.2 -->\n"
+        )
+        chunks = split_by_paragraphs.split(markdown, BASE)
+        assert _references(chunks) == [
+            ("Nineteen,  \nlast line.", "1:19"),
+            ("Twenty,  \nlast.", "1:20"),
+        ]
+        assert chunks[1]["metadata"]["pdf_page"] == 4
+        sentences = split_by_sentences.split(markdown, BASE)
+        assert [chunk["page_content"] for chunk in sentences] == [
+            "Nineteen,  \nlast line.",
+            "Twenty,  \nlast.",
+        ]

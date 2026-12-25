@@ -57,9 +57,15 @@ class PageMarkers:
     )
     HTML_COMMENT = re.compile(r"\s*<!--.*?-->")
     # A marker alone on a line, with text on the line before and the line after
-    # (their blockquote prefix or list indentation is dropped with the newlines)
+    # (their blockquote prefix or list indentation is dropped with the newlines).
+    # The line after must not start a block of its own (the next item of a list,
+    # a header, a table row): the marker then stands between two blocks, not
+    # within a paragraph, and joining it would merge the two.
     OWN_LINE = re.compile(
-        r"(?<=\S)[ \t]*\n[ >\t]*(" + PATTERN.pattern + r")[ \t]*\n[ >\t]*(?=\S)"
+        r"(?<=\S)[ \t]*\n[ >\t]*("
+        + PATTERN.pattern
+        + r")[ \t]*\n[ >\t]*(?=\S)"
+        + r"(?!(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]|\|)"
     )
 
     # The comment of an item's number, right after the marker of a list item
