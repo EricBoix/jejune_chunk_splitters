@@ -1,4 +1,4 @@
-FROM python:3.10-buster
+FROM python:3.15
 
 RUN set -ex \
     && git clone https://github.com/EricBoix/jejune_chunk_splitters.git \

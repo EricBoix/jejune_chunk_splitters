@@ -13,10 +13,14 @@ left out of the section text.
 When the markdown holds page markers (see _page_markers.py) each section also
 carries the page where it starts (the one of its header), as the page and
 pdf_page metadata. The page markers are not part of page_content.
+
+When the markdown holds the reference comments of the converter, a section whose
+header has one carries it as the reference metadata (the sub-chapter). The
+comments are not part of page_content either.
 """
 from markdown_it import MarkdownIt
 
-from _page_markers import PageMarkers, PageTracker
+from _page_markers import PageMarkers, PageTracker, ParagraphPages
 from _splitter_common import blockquote_depth_change, run
 
 _MODALITY = "Headers"
@@ -24,7 +28,9 @@ _MODALITY = "Headers"
 
 def split(markdown_text: str, metadata_base: dict,
           exclude_blockquotes: bool = False) -> list[dict]:
-    tokens = MarkdownIt().parse(PageMarkers.join_own_line(markdown_text))
+    tokens = MarkdownIt().parse(
+        PageMarkers.join_own_line(
+            PageMarkers.without_item_marker_references(markdown_text)))
     chunks = []
     headers: dict[int, str] = {}
     paragraphs: list[str] = []
@@ -33,17 +39,20 @@ def split(markdown_text: str, metadata_base: dict,
     # The page where the section starts: the one of its header (or, for the
     # text standing before the first header, the one of its first paragraph)
     section_page: dict | None = None
+    # The reference metadata of the sub-chapter, from the comment of its header
+    section_reference: dict = {}
 
     def flush() -> None:
-        nonlocal section_page
+        nonlocal section_page, section_reference
         if not paragraphs:
             return
         meta = {**metadata_base, **{f"h{k}": v for k, v in headers.items()},
-                **(section_page or {})}
+                **section_reference, **(section_page or {})}
         chunks.append({"__document__": True, "metadata": meta,
                         "page_content": "\n\n".join(paragraphs)})
         paragraphs.clear()
         section_page = None
+        section_reference = {}
 
     i = 0
     while i < len(tokens):
@@ -59,6 +68,8 @@ def split(markdown_text: str, metadata_base: dict,
             for deeper in [k for k in headers if k > level]:
                 del headers[deeper]
             section_page = dict(pages.page)
+            section_reference = ParagraphPages.metadata_of(
+                PageMarkers.reference_of_header(tokens[i + 1].content))
             i += 3
         elif tok.type == "paragraph_open":
             # The markers of an excluded blockquote still change the page

@@ -257,3 +257,29 @@ python split_by_sentences.py \
   --output_dir result_data \
   --output blended_-_Sentences_as_LangChain_document.json
 ```
+
+### Reference comments
+
+The annotated markdown of `pdf-to-markdown` also tells the positional reference
+of each sentence, as an html comment glued after it (and one after each
+sub-chapter header):
+
+```markdown
+It is calm. <!-- ref 3.2:5.1 -->
+```
+
+The reference is the position of the element in the book (sub-chapter `3.2`,
+paragraph `3.2:5`, sentence `3.2:5.1`); see `ReferenceComment` and
+`PositionalReference` in `pdf-to-markdown`, which the splitters import (hence
+Python 3.15 in the container). The comments never reach `page_content`, and the
+chunks carry the reference:
+
+| Metadata | Meaning |
+| --- | --- |
+| `reference` | `3.2:5.1` for a sentence chunk, `3.2:5` for a paragraph chunk, `3.2` for a section chunk (the one of its header) |
+
+A markdown without reference comments gives chunks without this key. The
+splitters still number `paragraph_number` and `sentence_number` themselves
+(sentences with `nltk.sent_tokenize`): `reference` is added beside them. A
+sentence gets its reference when it ends where the converter's comment stands;
+otherwise it has none.
