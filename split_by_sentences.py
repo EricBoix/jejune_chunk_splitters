@@ -37,9 +37,7 @@ for _resource in ("punkt", "punkt_tab"):
 
 def split(markdown_text: str, metadata_base: dict,
           exclude_blockquotes: bool = False) -> list[dict]:
-    tokens = MarkdownIt().parse(
-        PageMarkers.join_own_line(
-            PageMarkers.without_item_marker_references(markdown_text)))
+    tokens = MarkdownIt().parse(PageMarkers.prepared(markdown_text))
     chunks = []
     headers: dict[int, str] = {}
     para_number = 0

@@ -36,12 +36,17 @@ here, with the page markers, and never reach the text of a chunk. The chunks
 carry the reference as the "reference" metadata (the text of a
 PositionalReference); a markdown without reference comments gives chunks
 without it.
+
+The converter notes (see ConverterNote) that stand on a line of their own within
+a paragraph (a running header dropped at a page break) would cut the paragraph
+in two for markdown-it: they are taken out before the markdown is parsed, so that
+the paragraph stays one chunk and the note is not in its text.
 """
 import re
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
-from pdf_to_markdown import PositionalReference, ReferenceComment
+from pdf_to_markdown import ConverterNote, PositionalReference, ReferenceComment
 
 
 class PageMarkers:
@@ -68,6 +73,14 @@ class PageMarkers:
         + r"(?!(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]|\|)"
     )
 
+    # A converter note alone on a line, with text on the line before and on the
+    # line after (as for OWN_LINE, the line after does not start a block of its own)
+    OWN_LINE_NOTE = re.compile(
+        r"(?<=\S)[ \t]*\n[ >\t]*<!-- "
+        + re.escape(ConverterNote.LABEL)
+        + r":.*?-->[ \t]*(?=\n[ >\t]*(?!(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]|\|)\S)"
+    )
+
     # The comment of an item's number, right after the marker of a list item
     # ("1. <!-- ref 1:1.1 --> If those..."): the converter counts the number as
     # a sentence, and its comment follows it
@@ -76,6 +89,18 @@ class PageMarkers:
         + ReferenceComment.PATTERN.pattern
         + r"[ \t]+(?=\S)"
     )
+
+    @classmethod
+    def prepared(cls, markdown_text: str) -> str:
+        """The markdown as it is parsed: without the converter notes that stand
+        on a line of their own within a paragraph, without the reference
+        comment that follows the marker of a list item, and with the page markers
+        that stand on a line of their own written inline."""
+        return cls.join_own_line(
+            cls.without_item_marker_references(
+                cls.OWN_LINE_NOTE.sub("", markdown_text)
+            )
+        )
 
     @classmethod
     def without_item_marker_references(cls, markdown_text: str) -> str:

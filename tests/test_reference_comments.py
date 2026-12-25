@@ -165,3 +165,50 @@ class TestSplitters:
             "Nineteen,  \nlast line.",
             "Twenty,  \nlast.",
         ]
+
+    def test_a_converter_note_on_its_own_line_does_not_cut_the_paragraph(self):
+        # A running header dropped at a page break: the note stands between two
+        # lines of one paragraph, after the page marker
+        markdown = (
+            "## Chapter <!-- ref 1 -->\n\n"
+            "First sentence. <!-- ref 1:1.1 -->\n"
+            "<!-- page reader=3 pdf=4 -->\n"
+            "<!-- Converter note: running header dropped: 'THE BOOK 3', page reader=3 pdf=4 -->\n"
+            "<!-- Converter note: rotated text dropped: 'Side', page reader=3 pdf=4 -->\n"
+            "Second sentence. <!-- ref 1:1.2 -->\n"
+        )
+        paragraphs = split_by_paragraphs.split(markdown, BASE)
+        assert _references(paragraphs) == [("First sentence. Second sentence.", "1:1")]
+        # (the paragraph starts before any marker: no page, as for any paragraph that a marker follows)
+        assert "pdf_page" not in paragraphs[0]["metadata"]
+        sentences = split_by_sentences.split(markdown, BASE)
+        assert [(chunk["page_content"], chunk["metadata"].get("pdf_page")) for chunk in sentences] == [
+            ("First sentence.", None),
+            ("Second sentence.", 4),
+        ]
+
+    def test_a_converter_note_between_two_blocks_is_left_alone(self):
+        markdown = (
+            "## Chapter <!-- ref 1 -->\n\n"
+            "One. <!-- ref 1:1.1 -->\n\n"
+            "<!-- Converter note: page dropped, page reader=3 pdf=4 -->\n\n"
+            "Two. <!-- ref 1:2.1 -->\n"
+        )
+        assert _references(split_by_paragraphs.split(markdown, BASE)) == [
+            ("One.", "1:1"),
+            ("Two.", "1:2"),
+        ]
+
+    def test_a_converter_note_before_the_next_item_does_not_merge_the_items(self):
+        markdown = (
+            "## Chapter <!-- ref 1 -->\n\n"
+            "1. <!-- ref 1:1.1 --> One,  \n"
+            "   last. <!-- ref 1:1.2 -->\n"
+            "   <!-- Converter note: running header dropped: 'X', page reader=3 pdf=4 -->\n"
+            "2. <!-- ref 1:2.1 --> Two,  \n"
+            "   last. <!-- ref 1:2.2 -->\n"
+        )
+        assert _references(split_by_paragraphs.split(markdown, BASE)) == [
+            ("One,  \nlast.", "1:1"),
+            ("Two,  \nlast.", "1:2"),
+        ]
