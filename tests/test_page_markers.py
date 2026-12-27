@@ -19,13 +19,13 @@ from _page_markers import PageMarkers
 MARKDOWN = """\
 <!-- page reader=iv pdf=4 -->
 
-## Chapter
+## Chapter <!-- ref 1 -->
 
-First paragraph. <!-- page reader=v pdf=5 --> Second sentence.
+First paragraph. <!-- ref 1:1.1 --> <!-- page reader=v pdf=5 --> Second sentence. <!-- ref 1:1.2 -->
 
 <!-- page reader=6 pdf=6 -->
 
-> A quote.
+> A quote. <!-- ref 1:2.1 -->
 """
 
 BASE = {"jejune_source_name": "book.md"}
@@ -90,16 +90,16 @@ class TestSplitters:
 
     def test_markdown_without_markers_gives_chunks_without_pages(self):
         for splitter in (split_by_sentences, split_by_paragraphs, split_by_headers):
-            for chunk in splitter.split("## Title\n\nOne. Two.\n", BASE):
+            for chunk in splitter.split("## Title <!-- ref 1 -->\n\nOne. <!-- ref 1:1.1 --> Two. <!-- ref 1:1.2 -->\n", BASE):
                 assert "page" not in chunk["metadata"]
                 assert "pdf_page" not in chunk["metadata"]
 
     def test_marker_inside_an_excluded_blockquote_still_changes_the_page(self):
         markdown = (
             "<!-- page reader=iv pdf=4 -->\n\n"
-            "Before.\n\n"
-            "> Quote. <!-- page reader=v pdf=5 --> More quote.\n\n"
-            "After.\n"
+            "Before. <!-- ref 1:1.1 -->\n\n"
+            "> Quote. <!-- ref 1:2.1 --> <!-- page reader=v pdf=5 --> More quote. <!-- ref 1:2.2 -->\n\n"
+            "After. <!-- ref 1:3.1 -->\n"
         )
         chunks = split_by_paragraphs.split(markdown, BASE, exclude_blockquotes=True)
         assert _pages(chunks) == [("Before.", "iv", 4), ("After.", "v", 5)]
@@ -107,16 +107,17 @@ class TestSplitters:
     def test_marker_inside_a_numbered_list_is_seen(self):
         markdown = (
             "<!-- page reader=iv pdf=4 -->\n\n"
-            "1. First item.\n\n"
+            "1. First item. <!-- ref 1:1.1 -->\n\n"
             "   <!-- page reader=v pdf=5 -->\n\n"
-            "2. Second item.\n"
+            "2. Second item. <!-- ref 1:2.1 -->\n"
         )
         chunks = split_by_paragraphs.split(markdown, BASE)
         assert _pages(chunks) == [("First item.", "iv", 4), ("Second item.", "v", 5)]
 
     def test_title_of_a_header_loses_its_html_comments(self):
         chunks = split_by_paragraphs.split(
-            "## Reflect.<!-- markdownlint-disable-line MD026 -->\n\nText.\n", BASE
+            "## Reflect.<!-- markdownlint-disable-line MD026 --> <!-- ref 1 -->\n\n"
+            "Text. <!-- ref 1:1.1 -->\n", BASE
         )
         assert chunks[0]["metadata"]["h2"] == "Reflect."
 
@@ -128,11 +129,11 @@ class TestSplitters:
 
 INLINE_TEXT = (
     "<!-- page reader=iv pdf=4 -->\n\n"
-    "First sentence. <!-- page reader=v pdf=5 --> Second sentence.\n"
+    "First sentence. <!-- ref 1:1.1 --> <!-- page reader=v pdf=5 --> Second sentence. <!-- ref 1:1.2 -->\n"
 )
 OWN_LINE_TEXT = (
     "<!-- page reader=iv pdf=4 -->\n\n"
-    "First sentence.\n<!-- page reader=v pdf=5 -->\nSecond sentence.\n"
+    "First sentence. <!-- ref 1:1.1 -->\n<!-- page reader=v pdf=5 -->\nSecond sentence. <!-- ref 1:1.2 -->\n"
 )
 
 

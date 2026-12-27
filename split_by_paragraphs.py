@@ -1,11 +1,12 @@
 """Split a markdown document into one JSON chunk per paragraph.
 
-Each paragraph inherits the enclosing header hierarchy (h1/h2/h3) as metadata,
-along with a paragraph_number that is reset to 1 each time any header changes.
+Each paragraph inherits the enclosing header hierarchy (h1/h2/h3) as metadata.
+Nothing is counted here: a paragraph carries the reference that the converter
+wrote (see below), and a paragraph without one is refused (UnannotatedMarkdown).
 
 A paragraph that belongs to a markdown blockquote ("> ...") is a paragraph like
 the others, flagged with is_blockquote. With exclude_blockquotes it produces no
-chunk and does not consume a paragraph_number.
+chunk.
 
 When the markdown holds page markers (see _page_markers.py) each paragraph also
 carries the page where it starts, as the page and pdf_page metadata. The page
@@ -28,7 +29,6 @@ def split(markdown_text: str, metadata_base: dict,
     tokens = MarkdownIt().parse(PageMarkers.prepared(markdown_text))
     chunks = []
     headers: dict[int, str] = {}
-    para_number = 0
     blockquote_depth = 0
     pages = PageTracker()
 
@@ -44,7 +44,6 @@ def split(markdown_text: str, metadata_base: dict,
             headers[level] = PageMarkers.strip_comments(tokens[i + 1].content)
             for deeper in [k for k in headers if k > level]:
                 del headers[deeper]
-            para_number = 0
             i += 3
         elif tok.type == "paragraph_open":
             is_blockquote = blockquote_depth > 0
@@ -53,9 +52,7 @@ def split(markdown_text: str, metadata_base: dict,
             if is_blockquote and exclude_blockquotes:
                 i += 3
                 continue
-            para_number += 1
             meta = {**metadata_base, **{f"h{k}": v for k, v in headers.items()},
-                    "paragraph_number": para_number,
                     "is_blockquote": is_blockquote,
                     **paragraph.metadata_of(paragraph.reference),
                     **paragraph.start_page}

@@ -27,7 +27,7 @@ The three available splitting strategies are:
 |--------|-------------|
 | `split_by_headers.py` | one chunk per header section (all paragraphs merged) |
 | `split_by_paragraphs.py` | one chunk per paragraph |
-| `split_by_sentences.py` | one chunk per sentence (`nltk.sent_tokenize`) |
+| `split_by_sentences.py` | one chunk per sentence (each ends at a reference comment) |
 
 ## Installation as a jejune-cli plugin
 
@@ -166,7 +166,7 @@ metadata (`true` within a blockquote) so that the consumer can tell them apart.
 
 | Flag | Meaning |
 |------|---------|
-| `--exclude-blockquotes` | leave the blockquotes out of the chunks. They then do not consume a `paragraph_number` (the numbering counts the remaining paragraphs only). |
+| `--exclude-blockquotes` | leave the blockquotes out of the chunks. |
 
 Through the jejune CLI the flag is forwarded to the splitter as an extra
 argument:
@@ -227,7 +227,7 @@ python split_by_headers.py \
 ### Split by paragraphs
 
 One chunk per paragraph. Metadata includes the enclosing header hierarchy and
-a `paragraph_number` (reset at each heading boundary).
+the `reference` of the paragraph.
 
 ```bash
 python split_by_paragraphs.py \
@@ -237,8 +237,9 @@ python split_by_paragraphs.py \
 
 ### Split by sentences
 
-One chunk per sentence using `nltk.sent_tokenize`. Metadata includes header
-hierarchy, `paragraph_number`, and `sentence_number` within the paragraph.
+One chunk per sentence, each ending where a reference comment stands (no
+sentence tokenizer). Metadata includes the header hierarchy and the `reference`
+of the sentence.
 
 ```bash
 python split_by_sentences.py \
@@ -278,11 +279,21 @@ chunks carry the reference:
 | --- | --- |
 | `reference` | `3.2:5.1` for a sentence chunk, `3.2:5` for a paragraph chunk, `3.2` for a section chunk (the one of its header) |
 
-A markdown without reference comments gives chunks without this key. The
-splitters still number `paragraph_number` and `sentence_number` themselves
-(sentences with `nltk.sent_tokenize`): `reference` is added beside them. A
-sentence gets its reference when it ends where the converter's comment stands;
-otherwise it has none.
+The splitters count nothing (no `paragraph_number`, no `sentence_number`, no
+sentence tokenizer): the references of the file are the single source of truth.
+A sentence ends where the converter's comment stands. The number of an item of a
+list (`1. <!-- ref 1:1.1 --> First item. <!-- ref 1:1.2 -->`) is no chunk, yet
+it takes its number: the chunk of the item is `1:1.2`. The line between the
+comment of a table and the table is its caption: both chunks have the reference
+of the table.
+
+A markdown without reference comments is refused (`UnannotatedMarkdown`): a
+sentence or a paragraph without a reference, a header of level 2 or more
+without one (the title of the document, level 1, has none). The markdown file
+of a manifest is also read as a document and numbered by the one numbering of
+`pdf-to-markdown` (`MarkdownToDocument`), which raises `ReferenceDisagreement`
+unless it gives back the references that the file wrote. The tokenizer data of
+NLTK is not needed.
 
 The converter notes (`<!-- Converter note: footnote 1 dropped -->`, a dropped
 running header...) never reach `page_content` either: the chunks hold the text

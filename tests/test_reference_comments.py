@@ -4,6 +4,8 @@ import sys
 import types
 from pathlib import Path
 
+import pytest
+
 # The splitter scripts live next to the tests' directory, not in a package
 sys.path.insert(0, str(Path(__file__).parent.parent))
 # yaml is only needed to read a manifest (not by the split functions)
@@ -12,7 +14,7 @@ sys.modules.setdefault("yaml", types.ModuleType("yaml"))
 import split_by_headers
 import split_by_paragraphs
 import split_by_sentences
-from _page_markers import PageMarkers
+from _page_markers import PageMarkers, UnannotatedMarkdown
 
 MARKDOWN = """\
 # Book
@@ -78,8 +80,8 @@ class TestSplitters:
         assert _references(chunks) == [
             ("First sentence.", "1.1:1.1"),
             ("Second sentence.", "1.1:1.2"),
-            # A table is a chunk too; its comment tells the table, not a sentence
-            (TABLE, None),
+            # A table is a chunk too; the comment of its own tells its reference
+            (TABLE, "1.1:2"),
             ("Third sentence.", "1.1:3.1"),
         ]
 
@@ -109,11 +111,60 @@ class TestSplitters:
         third = split_by_sentences.split(MARKDOWN, BASE)[-1]["metadata"]
         assert (third["reference"], third["pdf_page"]) == ("1.1:3.1", 5)
 
-    def test_markdown_without_reference_comments_gives_chunks_without_them(self):
-        markdown = "## Chapter\n\nOne sentence. Another one.\n"
+    def test_markdown_without_reference_comments_is_refused(self):
+        markdown = "## Chapter <!-- ref 1 -->\n\nOne sentence. Another one.\n"
         for splitter in (split_by_sentences, split_by_paragraphs, split_by_headers):
-            for chunk in splitter.split(markdown, BASE):
-                assert "reference" not in chunk["metadata"]
+            with pytest.raises(UnannotatedMarkdown):
+                splitter.split(markdown, BASE)
+
+    def test_a_header_without_reference_comment_is_refused_but_the_title(self):
+        title = "# Book\n\n## Chapter <!-- ref 1 -->\n\nText. <!-- ref 1:1.1 -->\n"
+        assert len(split_by_headers.split(title, BASE)) == 1
+        with pytest.raises(UnannotatedMarkdown):
+            split_by_headers.split("## Chapter\n\nText. <!-- ref 1:1.1 -->\n", BASE)
+
+    def test_the_last_sentence_without_reference_comment_is_refused(self):
+        markdown = "## Chapter <!-- ref 1 -->\n\nOne. <!-- ref 1:1.1 --> Two.\n"
+        with pytest.raises(UnannotatedMarkdown):
+            split_by_sentences.split(markdown, BASE)
+
+    def test_the_chunks_hold_no_number_that_the_splitters_counted(self):
+        for splitter in (split_by_sentences, split_by_paragraphs, split_by_headers):
+            for chunk in splitter.split(MARKDOWN, BASE):
+                assert "paragraph_number" not in chunk["metadata"]
+                assert "sentence_number" not in chunk["metadata"]
+
+    def test_the_caption_and_the_rows_of_a_table_have_the_reference_of_the_table(self):
+        markdown = (
+            "## Chapter <!-- ref 1 -->\n\n"
+            "<!-- ref 1:1 -->\nTABLE 1. A TABLE\n\n"
+            "| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+            "After. <!-- ref 1:2.1 -->\n"
+        )
+        assert _references(split_by_sentences.split(markdown, BASE)) == [
+            ("TABLE 1. A TABLE", "1:1"),
+            (TABLE, "1:1"),
+            ("After.", "1:2.1"),
+        ]
+        with pytest.raises(UnannotatedMarkdown):
+            # Only the line that follows the comment is its caption
+            split_by_sentences.split(
+                "## Chapter <!-- ref 1 -->\n\n<!-- ref 1:1 -->\nA.\n\nB.\n\nC.\n",
+                BASE,
+            )
+
+    def test_the_number_of_an_item_is_no_chunk_and_the_references_stay_the_file_s(
+        self,
+    ):
+        markdown = (
+            "## Chapter <!-- ref 1 -->\n\n"
+            "1. <!-- ref 1:1.1 --> First item. <!-- ref 1:1.2 -->\n"
+            "2. <!-- ref 1:2.1 --> Second item. <!-- ref 1:2.2 -->\n"
+        )
+        assert _references(split_by_sentences.split(markdown, BASE)) == [
+            ("First item.", "1:1.2"),
+            ("Second item.", "1:2.2"),
+        ]
 
     def test_the_comment_after_the_marker_of_an_item_does_not_swallow_its_text(self):
         # markdown-it reads a line that starts with a comment as an html block:

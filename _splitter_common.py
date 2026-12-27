@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from pdf_to_markdown import MarkdownToDocument
 
 
 def load_manifest(manifest_path: str) -> tuple[dict, Path]:
@@ -35,7 +36,7 @@ def add_common_arguments(parser: argparse.ArgumentParser, modality: str) -> None
         action="store_true",
         help=(
             "Leave the markdown blockquotes (e.g. the pull quotes of a book) out "
-            "of the chunks. They do not consume a paragraph_number. "
+            "of the chunks. "
             "By default blockquotes are kept."
         ),
     )
@@ -85,16 +86,24 @@ def resolve_output_path(args: argparse.Namespace, modality: str) -> Path | None:
 def process_manifest(
     manifest_path: str, split_fn, exclude_blockquotes: bool = False
 ) -> list[dict]:
-    """Load one manifest and run split_fn on its markdown file."""
+    """Load one manifest and run split_fn on its markdown file.
+
+    The references that the file holds are the valid ones, and the splitters
+    count none. The file is also read as a document and numbered by the one
+    numbering of pdf-to-markdown, which raises ReferenceDisagreement unless it
+    gives back the references that the file wrote. The file is read after the
+    split: a file without references is refused first (UnannotatedMarkdown)."""
     manifest, doc_dir = load_manifest(manifest_path)
     markdown_file = doc_dir / manifest["markdown_file"]
     metadata_base = {
         "jejune_source_name": markdown_file.name,
         "jejune_source_slug": manifest["slug"],
     }
-    return split_fn(
+    chunks = split_fn(
         markdown_file.read_text(encoding="utf-8"), metadata_base, exclude_blockquotes
     )
+    MarkdownToDocument(str(markdown_file)).get_document()
+    return chunks
 
 
 def write_output(chunks: list[dict], output_path: Path | None) -> None:

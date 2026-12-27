@@ -14,13 +14,19 @@ When the markdown holds page markers (see _page_markers.py) each section also
 carries the page where it starts (the one of its header), as the page and
 pdf_page metadata. The page markers are not part of page_content.
 
-When the markdown holds the reference comments of the converter, a section whose
-header has one carries it as the reference metadata (the sub-chapter). The
-comments are not part of page_content either.
+A section carries the reference that the comment of its header tells, as the
+reference metadata (the sub-chapter). The comments are not part of page_content
+either. A header (but the title of the document) or a paragraph without a
+reference comment is refused (UnannotatedMarkdown).
 """
 from markdown_it import MarkdownIt
 
-from _page_markers import PageMarkers, PageTracker, ParagraphPages
+from _page_markers import (
+    PageMarkers,
+    PageTracker,
+    ParagraphPages,
+    UnannotatedMarkdown,
+)
 from _splitter_common import blockquote_depth_change, run
 
 _MODALITY = "Headers"
@@ -66,12 +72,18 @@ def split(markdown_text: str, metadata_base: dict,
             for deeper in [k for k in headers if k > level]:
                 del headers[deeper]
             section_page = dict(pages.page)
-            section_reference = ParagraphPages.metadata_of(
-                PageMarkers.reference_of_header(tokens[i + 1].content))
+            header_reference = PageMarkers.reference_of_header(tokens[i + 1].content)
+            # The title of the document (level 1) has no reference: it is no
+            # sub-chapter
+            if header_reference is None and level > 1:
+                raise UnannotatedMarkdown(tokens[i + 1].content)
+            section_reference = ParagraphPages.metadata_of(header_reference)
             i += 3
         elif tok.type == "paragraph_open":
             # The markers of an excluded blockquote still change the page
             paragraph = pages.read_paragraph(tokens[i + 1].content)
+            # A paragraph without a reference is refused, whatever the chunk
+            paragraph.sentences()
             if section_page is None:
                 section_page = paragraph.start_page
             if not (exclude_blockquotes and blockquote_depth > 0):

@@ -1,4 +1,3 @@
 markdown-it-py
-nltk
 pyyaml
 pdf-to-markdown @ git+https://github.com/EricBoix/pdf-to-markdown.git

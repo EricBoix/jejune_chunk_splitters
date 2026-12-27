@@ -34,8 +34,10 @@ A sentence is followed by the comment of its reference, glued by a single space
 as a page marker is, and a header by that of its sub-chapter: they are read
 here, with the page markers, and never reach the text of a chunk. The chunks
 carry the reference as the "reference" metadata (the text of a
-PositionalReference); a markdown without reference comments gives chunks
-without it.
+PositionalReference). The splitters count no reference, nor any number: a
+sentence ends where its comment stands, and a text that has none is refused
+(UnannotatedMarkdown). The line between the comment of a table and the table (its
+caption) has the reference of the table, as the table has.
 
 The converter notes (see ConverterNote) that stand on a line of their own within
 a paragraph (a running header dropped at a page break) would cut the paragraph
@@ -68,6 +70,8 @@ class PageMarkers:
         + r"| " + NOTE + r"|" + NOTE + r" ?"
     )
     HTML_COMMENT = re.compile(r"\s*<!--.*?-->")
+    # The text of a row of a table starts with it
+    TABLE_ROW = "|"
     # A marker alone on a line, with text on the line before and the line after
     # (their blockquote prefix or list indentation is dropped with the newlines).
     # The line after must not start a block of its own (the next item of a list,
@@ -197,6 +201,18 @@ class PageMarkers:
         return cls.HTML_COMMENT.sub("", text)
 
 
+class UnannotatedMarkdown(ValueError):
+    """A text of the markdown has no reference comment: the splitters read the
+    annotated markdown of pdf-to-markdown, whose references are the valid ones,
+    and they count none themselves."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(
+            f"No reference comment for the text {text[:60]!r}: the splitters need "
+            f"the markdown that pdf-to-markdown writes with its annotated profile"
+        )
+
+
 @dataclass
 class ParagraphPages:
     """A paragraph without its markers (nor its reference comments), and the pages
@@ -217,31 +233,43 @@ class ParagraphPages:
         markdown without reference comments gives chunks without it)."""
         return {} if reference is None else {"reference": reference.text}
 
-    # What may stand between the end of a sentence and its reference comment: the
-    # comments of the converter that stay in the text (a dropped footnote mark)
-    _ONLY_COMMENTS = re.compile(r"(?:\s*<!--.*?-->)*\s*")
+    def sentences(self) -> list[tuple[str, int, PositionalReference]]:
+        """The sentences of the paragraph: for each its text, the offset where
+        it starts in the text, and its reference. The converter's comments are
+        the valid ones: each ends a sentence (a piece that holds no text, such
+        as the number of an item of a list, is no chunk, yet the references of
+        the others are the ones that the file wrote). A table has no comment in
+        its text, the one of its own stands for its only sentence.
 
-    def reference_ending_at(self, offset: int) -> PositionalReference | None:
-        """The reference of the sentence that ends at the given offset of the
-        text, None when the converter wrote none for it. The comment of the
-        reference may follow comments of the converter that are in the text."""
-        return next(
-            (
-                reference
-                for end, reference in self.references
-                if end >= offset
-                and self._ONLY_COMMENTS.fullmatch(self.text, offset, end)
-            ),
-            None,
-        )
+        Raises UnannotatedMarkdown when some text has no reference."""
+        if not self.references:
+            if self.block_reference is None:
+                raise UnannotatedMarkdown(self.text)
+            return [(self.text, 0, self.block_reference)]
+        sentences = []
+        start = 0
+        for end, reference in self.references:
+            piece = self.text[start:end]
+            if piece.strip():
+                sentences.append(
+                    (piece.strip(), start + len(piece) - len(piece.lstrip()), reference)
+                )
+            start = end
+        if self.text[start:].strip():
+            raise UnannotatedMarkdown(self.text[start:].strip())
+        return sentences
 
     @property
-    def reference(self) -> PositionalReference | None:
+    def reference(self) -> PositionalReference:
         """The reference of the paragraph: the one that holds its first
         sentence (the converter writes none for a paragraph, see
-        ReferenceComment), or the one that a comment of its own told."""
+        ReferenceComment), or the one that a comment of its own told.
+
+        Raises UnannotatedMarkdown when it has none."""
         if self.references:
             return self.references[0][1].parent()
+        if self.block_reference is None:
+            raise UnannotatedMarkdown(self.text)
         return self.block_reference
 
     def page_at(self, offset: int) -> dict:
@@ -261,6 +289,9 @@ class PageTracker:
         self.page: dict = {}
         # The reference told by a comment of its own, for the next paragraph
         self.next_block_reference: PositionalReference | None = None
+        # Whether the paragraph read last was the caption of a table, a line that
+        # stands between the comment of the table and the table itself
+        self.caption_read = False
 
     def observe(self, token) -> None:
         """A markdown-it token: a block that is a marker changes the page, a
@@ -278,10 +309,22 @@ class PageTracker:
         """A paragraph (the content of its inline token), read from the page
         that the previous text left off."""
         text, markers, references = PageMarkers.strip_inline_comments(content)
+        reference = self.next_block_reference
         paragraph = ParagraphPages(
-            text, dict(self.page), markers, references, self.next_block_reference
+            text, dict(self.page), markers, references, reference
         )
         self.next_block_reference = None
+        # A line of text between the comment of a table and the table is its
+        # caption (see MarkdownToDocument): the table keeps the reference
+        if (
+            reference is not None
+            and not text.startswith(PageMarkers.TABLE_ROW)
+            and not self.caption_read
+        ):
+            self.next_block_reference = reference
+            self.caption_read = True
+        else:
+            self.caption_read = False
         if markers:
             self.page = markers[-1][1]
         return paragraph
